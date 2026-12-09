@@ -571,8 +571,16 @@ void NtshEngn::GraphicsModule::update(float dt) {
 		const Transform& cameraTransform = ecs->getComponent<Transform>(m_mainCamera);
 
 		const Math::mat4 cameraView = Math::quatToRotationMatrix(cameraTransform.rotation) * Math::lookAtRH(cameraTransform.position, cameraTransform.position + camera.forward, camera.up);
-		Math::mat4 cameraProjection = Math::perspectiveRH(camera.fov, m_viewport.width / m_viewport.height, camera.nearPlane, camera.farPlane);
-		cameraProjection[1][1] *= -1.0f;
+		Math::mat4 cameraProjection = Math::mat4::identity();
+		float aspectRatio = m_viewport.width / m_viewport.height;
+		if (camera.projectionType == CameraProjectionType::Perspective) {
+			cameraProjection = Math::perspectiveRH(camera.fov, aspectRatio, camera.farPlane, camera.nearPlane);
+			cameraProjection[1][1] *= -1.0f;
+		}
+		else if (camera.projectionType == CameraProjectionType::Orthographic) {
+			cameraProjection = Math::orthoRH(camera.left * aspectRatio, camera.right * aspectRatio, camera.bottom, camera.top, camera.farPlane, camera.nearPlane);
+			cameraProjection[1][1] *= -1.0f;
+		}
 		std::array<Math::mat4, 2> cameraMatrices{ cameraView, cameraProjection };
 
 		memcpy(m_cameraBuffers[m_currentFrameInFlight].address, cameraMatrices.data(), sizeof(Math::mat4) * 2);
