@@ -1,6 +1,7 @@
 #include "ntshengn_graphics_module.h"
 #include "../Module/utils/ntshengn_dynamic_library.h"
 #include "../Common/modules/ntshengn_window_module_interface.h"
+#include "../Common/modules/ntshengn_physics_module_interface.h"
 #include "../external/glslang/glslang/Include/ShHandle.h"
 #include "../external/glslang/SPIRV/GlslangToSpv.h"
 #include "../external/glslang/StandAlone/DirStackFileIncluder.h"
@@ -698,12 +699,25 @@ void NtshEngn::GraphicsModule::update(float dt) {
 		NTSHENGN_VK_CHECK(vkQueueSubmit(m_graphicsQueue, 1, &emptySignalSubmitInfo, VK_NULL_HANDLE));
 	}
 
+	// Get physics object render states
+	std::unordered_map<Entity, PhysicsRenderState> physicsRenderStates;
+	if (physicsModule) {
+		physicsRenderStates = physicsModule->getRenderStates();
+	}
+
 	// Update camera buffer
 	if (m_mainCamera != NTSHENGN_ENTITY_UNKNOWN) {
 		const Camera& camera = ecs->getComponent<Camera>(m_mainCamera);
 		const Transform& cameraTransform = ecs->getComponent<Transform>(m_mainCamera);
 
-		const Math::mat4 cameraView = Math::quatToRotationMatrix(cameraTransform.rotation) * Math::lookAtRH(cameraTransform.position, cameraTransform.position + camera.forward, camera.up);
+		Math::vec3 cameraPosition = cameraTransform.position;
+		Math::quat cameraRotation = cameraTransform.rotation;
+		if (physicsRenderStates.find(m_mainCamera) != physicsRenderStates.end()) {
+			cameraPosition = physicsRenderStates.at(m_mainCamera).position;
+			cameraRotation = physicsRenderStates.at(m_mainCamera).rotation;
+		}
+
+		const Math::mat4 cameraView = Math::quatToRotationMatrix(cameraRotation) * Math::lookAtRH(cameraPosition, cameraPosition + camera.forward, camera.up);
 		Math::mat4 cameraProjection = Math::mat4::identity();
 		float aspectRatio = m_viewport.width / m_viewport.height;
         if (camera.projectionType == CameraProjectionType::Perspective) {
@@ -715,7 +729,7 @@ void NtshEngn::GraphicsModule::update(float dt) {
             cameraProjection[1][1] *= -1.0f;
         }
 		std::array<Math::mat4, 2> cameraMatrices{ cameraView, cameraProjection };
-		Math::vec4 cameraPositionAsVec4 = { cameraTransform.position, 0.0f };
+		Math::vec4 cameraPositionAsVec4 = { cameraPosition, 0.0f };
 
 		memcpy(m_cameraBuffers[m_currentFrameInFlight].address, cameraMatrices.data(), sizeof(Math::mat4) * 2);
 		memcpy(reinterpret_cast<char*>(m_cameraBuffers[m_currentFrameInFlight].address) + sizeof(Math::mat4) * 2, cameraPositionAsVec4.data(), sizeof(Math::vec4));
@@ -733,7 +747,7 @@ void NtshEngn::GraphicsModule::update(float dt) {
 			continue;
 		}
 
-		size_t offset = (it.second.index * sizeof(Math::vec2));
+		size_t offset = (it.second.index * (2 * sizeof(uint32_t)));
 
 		memcpy(reinterpret_cast<char*>(m_objectBuffers[m_currentFrameInFlight].address) + offset, meshAndTextureID.data(), 2 * sizeof(uint32_t));
 	}
@@ -757,7 +771,12 @@ void NtshEngn::GraphicsModule::update(float dt) {
 		const Light& lightLight = ecs->getComponent<Light>(light);
 		const Transform& lightTransform = ecs->getComponent<Transform>(light);
 
-		const Math::vec3 lightDirection = Math::normalize(Math::rotateVectorByQuat(lightLight.direction, lightTransform.rotation));
+		Math::quat lightRotation = lightTransform.rotation;
+		if (physicsRenderStates.find(light) != physicsRenderStates.end()) {
+			lightRotation = physicsRenderStates.at(light).rotation;
+		}
+
+		const Math::vec3 lightDirection = Math::normalize(Math::rotateVectorByQuat(lightLight.direction, lightRotation));
 
 		InternalLight internalLight;
 		internalLight.direction = Math::vec4(lightDirection, 0.0f);
@@ -770,8 +789,13 @@ void NtshEngn::GraphicsModule::update(float dt) {
 		const Light& lightLight = ecs->getComponent<Light>(light);
 		const Transform& lightTransform = ecs->getComponent<Transform>(light);
 
+		Math::vec3 lightPosition = lightTransform.position;
+		if (physicsRenderStates.find(light) != physicsRenderStates.end()) {
+			lightPosition = physicsRenderStates.at(light).position;
+		}
+
 		InternalLight internalLight;
-		internalLight.position = Math::vec4(lightTransform.position, 0.0f);
+		internalLight.position = Math::vec4(lightPosition, 0.0f);
 		internalLight.color = Math::vec4(lightLight.color, lightLight.intensity);
 		internalLight.cutoff.z = lightLight.distance;
 
@@ -782,10 +806,17 @@ void NtshEngn::GraphicsModule::update(float dt) {
 		const Light& lightLight = ecs->getComponent<Light>(light);
 		const Transform& lightTransform = ecs->getComponent<Transform>(light);
 
-		const Math::vec3 lightDirection = Math::normalize(Math::rotateVectorByQuat(lightLight.direction, lightTransform.rotation));
+		Math::vec3 lightPosition = lightTransform.position;
+		Math::quat lightRotation = lightTransform.rotation;
+		if (physicsRenderStates.find(light) != physicsRenderStates.end()) {
+			lightPosition = physicsRenderStates.at(light).position;
+			lightRotation = physicsRenderStates.at(light).rotation;
+		}
+
+		const Math::vec3 lightDirection = Math::normalize(Math::rotateVectorByQuat(lightLight.direction, lightRotation));
 
 		InternalLight internalLight;
-		internalLight.position = Math::vec4(lightTransform.position, 0.0f);
+		internalLight.position = Math::vec4(lightPosition, 0.0f);
 		internalLight.direction = Math::vec4(lightDirection, 0.0f);
 		internalLight.color = Math::vec4(lightLight.color, lightLight.intensity);
 		internalLight.cutoff = Math::vec4(lightLight.cutoff, lightLight.distance, 0.0f);
@@ -812,8 +843,15 @@ void NtshEngn::GraphicsModule::update(float dt) {
 
 		const Transform& objectTransform = ecs->getComponent<Transform>(it.first);
 
-		Math::mat4 objectModel = Math::transpose(Math::translate(objectTransform.position) *
-			Math::quatToRotationMatrix(objectTransform.rotation) *
+		Math::vec3 objectPosition = objectTransform.position;
+		Math::quat objectRotation = objectTransform.rotation;
+		if (physicsRenderStates.find(it.first) != physicsRenderStates.end()) {
+			objectPosition = physicsRenderStates.at(it.first).position;
+			objectRotation = physicsRenderStates.at(it.first).rotation;
+		}
+
+		Math::mat4 objectModel = Math::transpose(Math::translate(objectPosition) *
+			Math::quatToRotationMatrix(objectRotation) *
 			Math::scale(objectTransform.scale));
 
 		VkTransformMatrixKHR objectTransformMatrix = { { { objectModel.x.x, objectModel.x.y, objectModel.x.z, objectModel.x.w },
