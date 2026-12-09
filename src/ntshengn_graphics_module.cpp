@@ -1,6 +1,7 @@
 #include "ntshengn_graphics_module.h"
 #include "../Module/utils/ntshengn_dynamic_library.h"
 #include "../Common/modules/ntshengn_window_module_interface.h"
+#include "../Common/modules/ntshengn_physics_module_interface.h"
 #include "../Common/utils/ntshengn_utils_file.h"
 #define VMA_IMPLEMENTATION
 #if defined(NTSHENGN_COMPILER_MSVC)
@@ -711,15 +712,26 @@ void NtshEngn::GraphicsModule::update(float dt) {
 	}
 #endif
 
+	// Get physics object render states
+	std::unordered_map<Entity, PhysicsRenderState> physicsRenderStates;
+	if (physicsModule) {
+		physicsRenderStates = physicsModule->getRenderStates();
+	}
+
 	Math::vec4 cameraPosition = { 0.0f, 0.0f, 0.0f, 0.0f };
 	Math::vec4 cameraDirection = { 0.0f, 0.0f, -1.0f, 0.0f };
 	if (m_mainCamera != NTSHENGN_ENTITY_UNKNOWN) {
 		const Camera& camera = ecs->getComponent<Camera>(m_mainCamera);
 		const Transform& cameraTransform = ecs->getComponent<Transform>(m_mainCamera);
 
-		const Math::vec3 cameraDirectionAsVec3 = Math::normalize(Math::rotateVectorByQuat(camera.forward, cameraTransform.rotation));
 		cameraPosition = Math::vec4(cameraTransform.position, 0.0f);
-		cameraDirection = Math::vec4(cameraDirectionAsVec3, 0.0f);
+		Math::quat cameraRotation = cameraTransform.rotation;
+		if (physicsRenderStates.find(m_mainCamera) != physicsRenderStates.end()) {
+			cameraPosition = Math::vec4(physicsRenderStates.at(m_mainCamera).position, 0.0f);
+			cameraRotation = physicsRenderStates.at(m_mainCamera).rotation;
+		}
+
+		cameraDirection = Math::vec4(Math::normalize(Math::rotateVectorByQuat(camera.forward, cameraRotation)), 0.0f);
 	}
 
 	NTSHENGN_VK_CHECK(vkWaitForFences(m_device, 1, &m_fences[m_currentFrameInFlight], VK_TRUE, std::numeric_limits<uint64_t>::max()));
@@ -785,7 +797,12 @@ void NtshEngn::GraphicsModule::update(float dt) {
 		const Light& lightLight = ecs->getComponent<Light>(light);
 		const Transform& lightTransform = ecs->getComponent<Transform>(light);
 
-		const Math::vec3 lightDirection = Math::normalize(Math::rotateVectorByQuat(lightLight.direction, lightTransform.rotation));
+		Math::quat lightRotation = lightTransform.rotation;
+		if (physicsRenderStates.find(light) != physicsRenderStates.end()) {
+			lightRotation = physicsRenderStates.at(light).rotation;
+		}
+
+		const Math::vec3 lightDirection = Math::normalize(Math::rotateVectorByQuat(lightLight.direction, lightRotation));
 
 		InternalLight internalLight;
 		internalLight.direction = Math::vec4(lightDirection, 0.0f);
@@ -798,9 +815,15 @@ void NtshEngn::GraphicsModule::update(float dt) {
 		const Light& lightLight = ecs->getComponent<Light>(light);
 		const Transform& lightTransform = ecs->getComponent<Transform>(light);
 
+		Math::vec3 lightPosition = lightTransform.position;
+		if (physicsRenderStates.find(light) != physicsRenderStates.end()) {
+			lightPosition = physicsRenderStates.at(light).position;
+		}
+
 		InternalLight internalLight;
-		internalLight.position = Math::vec4(lightTransform.position, 0.0f);
+		internalLight.position = Math::vec4(lightPosition, 0.0f);
 		internalLight.color = Math::vec4(lightLight.color, lightLight.intensity);
+		internalLight.cutoff.z = lightLight.distance;
 
 		memcpy(reinterpret_cast<char*>(m_lightBuffers[m_currentFrameInFlight].address) + offset, &internalLight, sizeof(InternalLight));
 		offset += sizeof(InternalLight);
@@ -809,13 +832,20 @@ void NtshEngn::GraphicsModule::update(float dt) {
 		const Light& lightLight = ecs->getComponent<Light>(light);
 		const Transform& lightTransform = ecs->getComponent<Transform>(light);
 
-		const Math::vec3 lightDirection = Math::normalize(Math::rotateVectorByQuat(lightLight.direction, lightTransform.rotation));
+		Math::vec3 lightPosition = lightTransform.position;
+		Math::quat lightRotation = lightTransform.rotation;
+		if (physicsRenderStates.find(light) != physicsRenderStates.end()) {
+			lightPosition = physicsRenderStates.at(light).position;
+			lightRotation = physicsRenderStates.at(light).rotation;
+		}
+
+		const Math::vec3 lightDirection = Math::normalize(Math::rotateVectorByQuat(lightLight.direction, lightRotation));
 
 		InternalLight internalLight;
-		internalLight.position = Math::vec4(lightTransform.position, 0.0f);
+		internalLight.position = Math::vec4(lightPosition, 0.0f);
 		internalLight.direction = Math::vec4(lightDirection, 0.0f);
 		internalLight.color = Math::vec4(lightLight.color, lightLight.intensity);
-		internalLight.cutoff = Math::vec4(lightLight.cutoff, 0.0f, 0.0f);
+		internalLight.cutoff = Math::vec4(lightLight.cutoff, lightLight.distance, 0.0f);
 
 		memcpy(reinterpret_cast<char*>(m_lightBuffers[m_currentFrameInFlight].address) + offset, &internalLight, sizeof(InternalLight));
 		offset += sizeof(InternalLight);
