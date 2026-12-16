@@ -1870,8 +1870,8 @@ void NtshEngn::GraphicsModule::drawUIText(FontID fontID, const std::wstring& tex
 		vertices[i + 3].y = (vertices[i + 3].y / m_viewport.height) * 2.0f - 1.0f;
 	}
 
-	size_t offset = m_uiTextBufferOffset * sizeof(NtshEngn::Math::vec4) * 4;
-	size_t size = sizeof(NtshEngn::Math::vec4) * vertices.size();
+	size_t offset = m_uiTextBufferOffset * sizeof(Math::vec4) * 4;
+	size_t size = sizeof(Math::vec4) * vertices.size();
 	size_t actualSize = ((offset + size) > m_uiTextBufferSize) ? std::max(static_cast<int64_t>(0), (static_cast<int64_t>(m_uiTextBufferSize) - static_cast<int64_t>(offset + size))) : size;
 	if (actualSize != 0) {
 		memcpy(reinterpret_cast<uint8_t*>(m_uiTextBuffers[m_currentFrameInFlight].address) + offset, vertices.data(), actualSize);
