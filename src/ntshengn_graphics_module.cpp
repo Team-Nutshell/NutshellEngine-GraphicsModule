@@ -2774,7 +2774,11 @@ void NtshEngn::GraphicsModule::drawUIText(FontID fontID, const std::wstring& tex
 	}
 
 	size_t offset = m_uiTextBufferOffset * sizeof(Math::vec4) * 4;
-	memcpy(reinterpret_cast<uint8_t*>(m_uiTextBuffers[m_currentFrameInFlight].address) + offset, vertices.data(), sizeof(Math::vec4) * vertices.size());
+	size_t size = sizeof(Math::vec4) * vertices.size();
+	size_t actualSize = ((offset + size) > m_uiTextBufferSize) ? std::max(static_cast<int64_t>(0), (static_cast<int64_t>(m_uiTextBufferSize) - static_cast<int64_t>(offset + size))) : size;
+	if (actualSize != 0) {
+		memcpy(reinterpret_cast<uint8_t*>(m_uiTextBuffers[m_currentFrameInFlight].address) + offset, vertices.data(), actualSize);
+	}
 
 	InternalUIText uiText;
 	uiText.color = color;
@@ -5530,7 +5534,7 @@ void NtshEngn::GraphicsModule::createUITextResources() {
 	uiTextBufferCreateInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	uiTextBufferCreateInfo.pNext = nullptr;
 	uiTextBufferCreateInfo.flags = 0;
-	uiTextBufferCreateInfo.size = 65536;
+	uiTextBufferCreateInfo.size = m_uiTextBufferSize;
 	uiTextBufferCreateInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 	uiTextBufferCreateInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	uiTextBufferCreateInfo.queueFamilyIndexCount = 1;
@@ -5873,7 +5877,7 @@ void NtshEngn::GraphicsModule::createUITextResources() {
 		VkDescriptorBufferInfo textDescriptorBufferInfo;
 		textDescriptorBufferInfo.buffer = m_uiTextBuffers[i].handle;
 		textDescriptorBufferInfo.offset = 0;
-		textDescriptorBufferInfo.range = 65536;
+		textDescriptorBufferInfo.range = m_uiTextBufferSize;
 
 		VkWriteDescriptorSet textDescriptorWriteDescriptorSet = {};
 		textDescriptorWriteDescriptorSet.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;

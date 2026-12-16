@@ -539,6 +539,7 @@ namespace NtshEngn {
 		std::queue<UIElement> m_uiElements;
 
 		std::queue<InternalUIText> m_uiTexts;
+		uint32_t m_uiTextBufferSize = 65536;
 		uint32_t m_uiTextBufferOffset = 0;
 
 		std::queue<InternalUILine> m_uiLines;
