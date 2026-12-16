@@ -62,8 +62,8 @@ private:
 	std::queue<UIElement> m_elements;
 
 	std::queue<InternalUIText> m_texts;
-	uint32_t m_textBufferOffset = 0;
 	uint32_t m_textBufferSize = 65536;
+	uint32_t m_textBufferOffset = 0;
 
 	std::queue<InternalUILine> m_lines;
 
